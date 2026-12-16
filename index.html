@@ -1,0 +1,1261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OC Map Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 0;
+      background-color: #f4f1ea;
+      color: #1c1917;
+      overflow-x: hidden;
+    }
+
+    /* Map wrapper maintains exact aspect ratio and fits cleanly on mobile & desktop */
+    .map-stage {
+      position: relative;
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      background: #fffdf9;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(28, 25, 23, 0.12);
+      border: 2px solid #292524;
+    }
+
+    .map-stage img {
+      display: block;
+      width: 100%;
+      height: auto;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    /* Compact pin button placed by percentage coordinates */
+    .map-pin {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: clamp(3px, 0.8vw, 6px) clamp(6px, 1.3vw, 10px);
+      font-size: clamp(9px, 1.8vw, 12px);
+      font-weight: 700;
+      line-height: 1;
+      color: #ffffff;
+      background: #1c1917;
+      border: 1.5px solid #fef3c7;
+      border-radius: 9999px;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.28);
+      cursor: pointer;
+      white-space: nowrap;
+      z-index: 10;
+      transition: transform 0.14s ease, background-color 0.14s ease;
+    }
+
+    .map-pin:hover,
+    .map-pin:focus-visible {
+      transform: translate(-50%, -58%) scale(1.08);
+      background: #b45309;
+      outline: none;
+    }
+
+    .map-pin:active {
+      transform: translate(-50%, -50%) scale(0.96);
+    }
+
+    .map-pin.visited {
+      background: #15803d;
+    }
+
+    .map-pin .pin-label {
+      display: inline-block;
+      max-width: clamp(56px, 12vw, 120px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .map-stage.hide-labels .pin-label {
+      display: none;
+    }
+
+    .map-stage.hide-labels .map-pin {
+      padding: clamp(5px, 1vw, 8px);
+      border-radius: 9999px;
+    }
+
+    /* Modal backdrop & card */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(28, 25, 23, 0.65);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      z-index: 50;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 460px;
+      max-height: 88dvh;
+      overflow-y: auto;
+      background: #fffdf9;
+      color: #1c1917;
+      border: 2px solid #292524;
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+    }
+
+    .game-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-weight: 700;
+      border-radius: 12px;
+      border: 2px solid #292524;
+      background: #fef3c7;
+      color: #1c1917;
+      cursor: pointer;
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+
+    .game-btn:hover {
+      background: #fde68a;
+    }
+
+    .game-btn:active {
+      transform: scale(0.97);
+    }
+
+    .game-btn.primary {
+      background: #1c1917;
+      color: #ffffff;
+    }
+
+    .game-btn.primary:hover {
+      background: #b45309;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Compact Mobile-Safe Top Bar -->
+  <header class="w-full bg-[#fffdf9] border-b-2 border-stone-800 px-3 py-2.5 sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-xl leading-none" aria-hidden="true">🗺️</span>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-stone-900 truncate">
+            OC Map Game
+          </h1>
+          <p class="text-[11px] sm:text-xs text-stone-600 truncate">
+            Tap any spot on Oro Campus to play • Score: <strong id="total-score" class="text-amber-800">0</strong>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <button
+          id="toggle-labels-btn"
+          type="button"
+          class="px-2.5 py-1.5 text-xs font-bold rounded-xl border-2 border-stone-800 bg-amber-100 hover:bg-amber-200 text-stone-900 transition cursor-pointer"
+        >
+          Labels: ON
+        </button>
+        <button
+          id="github-help-btn"
+          type="button"
+          class="px-2.5 py-1.5 text-xs font-bold rounded-xl border-2 border-stone-800 bg-stone-900 hover:bg-amber-700 text-white transition cursor-pointer"
+        >
+          GitHub Setup
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Map Canvas -->
+  <main class="flex-1 w-full px-2.5 sm:px-4 py-3 sm:py-4">
+    <div id="map-stage" class="map-stage">
+      <img
+        id="campus-map-img"
+        src="map.png.jpeg"
+        alt="Hand-drawn Oro Campus Map"
+        onerror="handleMapLoadError()"
+      />
+
+      <!-- Map fallback notice if map.png.jpeg is missing in preview/folder -->
+      <div
+        id="map-fallback"
+        class="hidden flex-col items-center justify-center text-center p-6 bg-amber-50/95 text-stone-800 min-h-[320px]"
+      >
+        <p class="text-base font-extrabold mb-1">Map Image Not Found: <code>map.png.jpeg</code></p>
+        <p class="text-xs sm:text-sm text-stone-600 max-w-md mb-3">
+          Place <strong>map.png.jpeg</strong> in the exact same folder as <strong>index.html</strong>. Interactive pins are still active below!
+        </p>
+      </div>
+
+      <!-- Interactive pins injected dynamically -->
+      <div id="pins-container"></div>
+    </div>
+
+    <!-- Quick Location Strip for Easy Thumb Access on Small Phones -->
+    <section aria-label="Quick campus locations" class="max-w-6xl mx-auto mt-3">
+      <p class="text-xs font-bold uppercase tracking-wider text-stone-600 mb-1.5 px-0.5">
+        Quick Jump
+      </p>
+      <div id="quick-jump" class="flex flex-wrap gap-1.5"></div>
+    </section>
+  </main>
+
+  <!-- Mini-Game / Info Modal -->
+  <div id="game-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-stone-300">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span id="modal-emoji" class="text-xl" aria-hidden="true">🎮</span>
+            <h2 id="modal-title" class="text-base sm:text-lg font-extrabold text-stone-900 truncate">
+              Location
+            </h2>
+          </div>
+          <p id="modal-subtitle" class="text-xs text-stone-600 mt-0.5"></p>
+        </div>
+        <button
+          id="close-modal-btn"
+          type="button"
+          aria-label="Close game"
+          class="w-9 h-9 rounded-xl border-2 border-stone-800 bg-stone-100 hover:bg-red-100 font-extrabold text-stone-800 flex items-center justify-center shrink-0 cursor-pointer"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div id="modal-body" class="pt-3.5"></div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * OC Map Game Data & Mini-Game Engine
+     * All state, coordinates, and mini-games are self-contained in one file.
+     */
+    const LOCATIONS = [
+      {
+        id: 'girls-dorm',
+        name: 'Girls Dorm',
+        short: 'Girls Dorm',
+        emoji: '🔢',
+        x: 15.5,
+        y: 62,
+        gameTitle: 'Secret Number Guess',
+        subtitle: 'Guess my secret number between 1 and 10!'
+      },
+      {
+        id: 'mess',
+        name: 'Mess',
+        short: 'Mess',
+        emoji: '🍲',
+        x: 14,
+        y: 32,
+        gameTitle: "Uncle Paul's Kitchen Rush",
+        subtitle: "Serve Uncle Paul's requested dish combo!"
+      },
+      {
+        id: 'senior-boys-dorm',
+        name: 'Senior Boys Dormitory',
+        short: 'Snr Boys',
+        emoji: '🍺',
+        x: 35,
+        y: 18,
+        gameTitle: 'Cold One Pour Challenge',
+        subtitle: 'Tap Pour to fill near the 80% line without spilling!'
+      },
+      {
+        id: 'ict-building',
+        name: 'ICT Building, Yr 2 Classroom',
+        short: 'ICT / Yr 2',
+        emoji: '💻',
+        x: 62,
+        y: 21,
+        gameTitle: "Humphery & Mr. Uralele's IT Fix",
+        subtitle: 'Help Humphery & Mr. Uralele fix 4 campus tech glitches!'
+      },
+      {
+        id: 'workshop',
+        name: 'Workshop',
+        short: 'Workshop',
+        emoji: '🔧',
+        x: 84,
+        y: 62,
+        gameTitle: 'Car Fix Pitstop',
+        subtitle: 'Fix the campus car in order: Battery → Spark Plug → Oil → Tire!'
+      },
+      {
+        id: 'yr3-classroom',
+        name: 'Yr 3 Classroom',
+        short: 'Yr 3 Class',
+        emoji: '📝',
+        x: 48.5,
+        y: 21,
+        gameTitle: 'Quick Pop Quiz',
+        subtitle: 'Answer 3 fast questions to ace Yr 3!'
+      },
+      {
+        id: 'rechall',
+        name: 'Rechall',
+        short: 'Rechall',
+        emoji: '🃏',
+        x: 36,
+        y: 33,
+        gameTitle: 'Memory Flip Pairs',
+        subtitle: 'Match all 3 pairs of campus icons!'
+      },
+      {
+        id: 'admin',
+        name: 'Admin',
+        short: 'Admin',
+        emoji: ' stamp',
+        icon: '📋',
+        x: 47.5,
+        y: 34,
+        gameTitle: 'Stamp & File Dash',
+        subtitle: 'Approve 5 urgent campus forms before time runs out!'
+      },
+      {
+        id: 'franklin-dorm',
+        name: 'Franklin Dormitory',
+        short: 'Franklin',
+        emoji: '💡',
+        x: 35,
+        y: 44,
+        gameTitle: 'Curfew Lights Out',
+        subtitle: 'Tap all glowing lights off in 10 seconds!'
+      },
+      {
+        id: 'old-fish-pond',
+        name: 'Old Fish Pond',
+        short: 'Fish Pond',
+        emoji: '🐟',
+        x: 56,
+        y: 42,
+        gameTitle: 'Old Fish Pond Catch',
+        subtitle: 'Tap leaping fish for +15 pts; skip old boots!'
+      },
+      {
+        id: 'cbc-guard-house',
+        name: 'CBC Guard House',
+        short: 'Guard House',
+        emoji: '🛡️',
+        x: 67,
+        y: 41,
+        gameTitle: 'CBC Gate Pass Check',
+        subtitle: 'Allow VALID passes and HOLD EXPIRED passes!'
+      },
+      {
+        id: 'library',
+        name: 'Library',
+        short: 'Library',
+        emoji: '📚',
+        x: 74,
+        y: 32,
+        gameTitle: 'Study Word Unscramble',
+        subtitle: 'Unscramble the campus study word!'
+      },
+      {
+        id: 'basketball-court',
+        name: 'Basketball Court',
+        short: 'B-Ball',
+        emoji: '🏀',
+        x: 69,
+        y: 59,
+        gameTitle: 'Free Throw Meter',
+        subtitle: 'Tap SHOOT when the power bar is in the green zone (65%–88%)!'
+      },
+      {
+        id: 'dkaa-compound',
+        name: 'DKAA Compound',
+        short: 'DKAA',
+        emoji: '⚡',
+        x: 94,
+        y: 55,
+        gameTitle: 'DKAA Reflex Spotter',
+        subtitle: 'Tap the moving target 5 times as fast as you can!'
+      }
+    ];
+
+    let totalScore = 0;
+    const completedIds = new Set();
+    let activeCleanup = null;
+
+    const mapStage = document.getElementById('map-stage');
+    const pinsContainer = document.getElementById('pins-container');
+    const quickJump = document.getElementById('quick-jump');
+    const totalScoreEl = document.getElementById('total-score');
+    const toggleLabelsBtn = document.getElementById('toggle-labels-btn');
+    const githubHelpBtn = document.getElementById('github-help-btn');
+    const modalBackdrop = document.getElementById('game-modal');
+    const modalTitle = document.getElementById('modal-title');
+    const modalSubtitle = document.getElementById('modal-subtitle');
+    const modalEmoji = document.getElementById('modal-emoji');
+    const modalBody = document.getElementById('modal-body');
+    const closeModalBtn = document.getElementById('close-modal-btn');
+
+    function handleMapLoadError() {
+      const img = document.getElementById('campus-map-img');
+      const fallback = document.getElementById('map-fallback');
+      img.style.display = 'none';
+      fallback.classList.remove('hidden');
+      fallback.classList.add('flex');
+    }
+
+    function addPoints(pts, locationId) {
+      totalScore += pts;
+      totalScoreEl.textContent = totalScore;
+      if (locationId) {
+        completedIds.add(locationId);
+        const pin = document.querySelector(`.map-pin[data-id="${locationId}"]`);
+        if (pin) pin.classList.add('visited');
+      }
+    }
+
+    function renderPinsAndJumpList() {
+      pinsContainer.innerHTML = '';
+      quickJump.innerHTML = '';
+
+      LOCATIONS.forEach((loc) => {
+        const iconChar = loc.icon || loc.emoji.trim();
+
+        // Map pin button
+        const pin = document.createElement('button');
+        pin.type = 'button';
+        pin.className = 'map-pin' + (completedIds.has(loc.id) ? ' visited' : '');
+        pin.dataset.id = loc.id;
+        pin.style.left = `${loc.x}%`;
+        pin.style.top = `${loc.y}%`;
+        pin.title = `${loc.name} — ${loc.gameTitle}`;
+        pin.setAttribute('aria-label', `${loc.name}: ${loc.gameTitle}`);
+        pin.innerHTML = `<span>${iconChar}</span><span class="pin-label">${loc.short}</span>`;
+        pin.addEventListener('click', () => openLocationGame(loc));
+        pinsContainer.appendChild(pin);
+
+        // Quick-jump chip for mobile thumb accessibility
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className =
+          'px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-stone-700 bg-white hover:bg-amber-100 text-stone-800 shadow-sm cursor-pointer transition';
+        chip.textContent = `${iconChar} ${loc.short}`;
+        chip.addEventListener('click', () => openLocationGame(loc));
+        quickJump.appendChild(chip);
+      });
+    }
+
+    function openModal(title, subtitle, emoji, renderFn) {
+      runCleanup();
+      modalTitle.textContent = title;
+      modalSubtitle.textContent = subtitle;
+      modalEmoji.textContent = emoji;
+      modalBody.innerHTML = '';
+      modalBackdrop.classList.add('open');
+      renderFn(modalBody);
+    }
+
+    function closeModal() {
+      runCleanup();
+      modalBackdrop.classList.remove('open');
+    }
+
+    function runCleanup() {
+      if (typeof activeCleanup === 'function') {
+        activeCleanup();
+        activeCleanup = null;
+      }
+    }
+
+    toggleLabelsBtn.addEventListener('click', () => {
+      const hidden = mapStage.classList.toggle('hide-labels');
+      toggleLabelsBtn.textContent = hidden ? 'Labels: OFF' : 'Labels: ON';
+    });
+
+    githubHelpBtn.addEventListener('click', () => {
+      openModal(
+        'Host on GitHub Pages',
+        'Lightweight single-file app (well under GitHub’s 1GB limit)',
+        '🐙',
+        (container) => {
+          container.innerHTML = `
+            <div class="space-y-2.5 text-xs sm:text-sm text-stone-700 leading-relaxed">
+              <p><strong>1.</strong> Create a new repository on GitHub (e.g. <code>oc-map-game</code>).</p>
+              <p><strong>2.</strong> Upload both <code>index.html</code> and <code>map.png.jpeg</code> into the <strong>same root folder</strong>.</p>
+              <p><strong>3.</strong> In GitHub repo settings, go to <strong>Pages</strong>, select your branch &amp; root folder, and save.</p>
+              <p class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-stone-800">
+                <strong>Tip:</strong> Keep the exact filename <code>map.png.jpeg</code> so the map loads automatically on phones and desktops.
+              </p>
+              <button type="button" class="game-btn primary w-full mt-2" onclick="closeModal()">Got It!</button>
+            </div>
+          `;
+        }
+      );
+    });
+
+    closeModalBtn.addEventListener('click', closeModal);
+    modalBackdrop.addEventListener('click', (e) => {
+      if (e.target === modalBackdrop) closeModal();
+    });
+
+    /**
+     * Route each location to its mini-game
+     */
+    function openLocationGame(loc) {
+      openModal(loc.gameTitle, `${loc.name} • ${loc.subtitle}`, loc.icon || loc.emoji.trim(), (box) => {
+        switch (loc.id) {
+          case 'girls-dorm':
+            return gameNumberGuess(box, loc.id);
+          case 'mess':
+            return gameUnclePaulMess(box, loc.id);
+          case 'senior-boys-dorm':
+            return gameColdOnePour(box, loc.id);
+          case 'ict-building':
+            return gameHumpheryUraleleIT(box, loc.id);
+          case 'workshop':
+            return gameWorkshopCarFix(box, loc.id);
+          case 'yr3-classroom':
+            return gamePopQuiz(box, loc.id);
+          case 'rechall':
+            return gameMemoryPairs(box, loc.id);
+          case 'admin':
+            return gameAdminStamp(box, loc.id);
+          case 'franklin-dorm':
+            return gameLightsOut(box, loc.id);
+          case 'old-fish-pond':
+            return gameFishPond(box, loc.id);
+          case 'cbc-guard-house':
+            return gameGuardPass(box, loc.id);
+          case 'library':
+            return gameWordUnscramble(box, loc.id);
+          case 'basketball-court':
+            return gameBasketballMeter(box, loc.id);
+          case 'dkaa-compound':
+            return gameReflexSpotter(box, loc.id);
+          default:
+            box.innerHTML = `<p class="text-sm">Ready to explore ${loc.name}!</p>`;
+        }
+      });
+    }
+
+    // 1. Girls Dorm: Guess 1-10
+    function gameNumberGuess(box, id) {
+      let secret = Math.floor(Math.random() * 10) + 1;
+      let tries = 0;
+
+      box.innerHTML = `
+        <p id="ng-hint" class="text-sm font-bold text-center py-2 px-3 rounded-xl bg-amber-50 border border-amber-200 mb-3">
+          Pick a number from 1 to 10!
+        </p>
+        <div class="grid grid-cols-5 gap-2 mb-3" id="ng-grid"></div>
+        <p id="ng-tries" class="text-xs text-stone-600 text-center">Attempts: 0</p>
+      `;
+
+      const grid = box.querySelector('#ng-grid');
+      const hint = box.querySelector('#ng-hint');
+      const triesEl = box.querySelector('#ng-tries');
+
+      for (let n = 1; n <= 10; n++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'game-btn';
+        btn.textContent = n;
+        btn.addEventListener('click', () => {
+          tries += 1;
+          triesEl.textContent = `Attempts: ${tries}`;
+          if (n === secret) {
+            const pts = Math.max(10, 40 - (tries - 1) * 8);
+            addPoints(pts, id);
+            hint.className = 'text-sm font-extrabold text-center py-2 px-3 rounded-xl bg-green-100 text-green-900 border border-green-400 mb-3';
+            hint.textContent = `🎉 Spot on! It was ${secret}! (+${pts} pts)`;
+            grid.querySelectorAll('button').forEach((b) => (b.disabled = true));
+            const again = document.createElement('button');
+            again.type = 'button';
+            again.className = 'game-btn primary w-full mt-3';
+            again.textContent = 'Play Again';
+            again.onclick = () => gameNumberGuess(box, id);
+            box.appendChild(again);
+          } else if (n < secret) {
+            hint.textContent = `⬆️ Higher than ${n}!`;
+            btn.disabled = true;
+            btn.classList.add('opacity-40');
+          } else {
+            hint.textContent = `⬇️ Lower than ${n}!`;
+            btn.disabled = true;
+            btn.classList.add('opacity-40');
+          }
+        });
+        grid.appendChild(btn);
+      }
+    }
+
+    // 2. Mess: Uncle Paul's Kitchen Rush
+    function gameUnclePaulMess(box, id) {
+      const dishes = [
+        { name: 'Rice & Stew', icon: '🍛' },
+        { name: 'Fried Fish', icon: '🐟' },
+        { name: 'Sweet Tea', icon: '🍵' },
+        { name: 'Banana & Egg', icon: '🍌' }
+      ];
+      let target = dishes[Math.floor(Math.random() * dishes.length)];
+      let served = 0;
+
+      function pickNewOrder() {
+        target = dishes[Math.floor(Math.random() * dishes.length)];
+        const orderEl = box.querySelector('#mess-order');
+        if (orderEl) orderEl.textContent = `${target.icon} ${target.name}`;
+      }
+
+      box.innerHTML = `
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-center mb-3">
+          <p class="text-xs font-semibold text-stone-600">Uncle Paul shouts:</p>
+          <p id="mess-order" class="text-lg font-extrabold text-stone-900 mt-0.5">${target.icon} ${target.name}</p>
+        </div>
+        <div class="grid grid-cols-2 gap-2 mb-3">
+          ${dishes
+            .map(
+              (d) => `<button type="button" class="game-btn" data-dish="${d.name}">${d.icon} ${d.name}</button>`
+            )
+            .join('')}
+        </div>
+        <p id="mess-status" class="text-xs font-bold text-center text-stone-700">Served: 0 / 3</p>
+      `;
+
+      const statusEl = box.querySelector('#mess-status');
+      box.querySelectorAll('[data-dish]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (btn.dataset.dish === target.name) {
+            served += 1;
+            statusEl.textContent = `Served: ${served} / 3 — Uncle Paul nods!`;
+            if (served >= 3) {
+              addPoints(25, id);
+              statusEl.textContent = '🎉 Order complete! Uncle Paul says great job! (+25 pts)';
+              box.querySelectorAll('[data-dish]').forEach((b) => (b.disabled = true));
+              const retry = document.createElement('button');
+              retry.type = 'button';
+              retry.className = 'game-btn primary w-full mt-3';
+              retry.textContent = 'Cook Another Batch';
+              retry.onclick = () => gameUnclePaulMess(box, id);
+              box.appendChild(retry);
+            } else {
+              pickNewOrder();
+            }
+          } else {
+            statusEl.textContent = `😅 Not ${btn.dataset.dish}! Uncle Paul wants ${target.name}.`;
+          }
+        });
+      });
+    }
+
+    // 3. Senior Boys Dormitory: Cold One Pour Challenge
+    function gameColdOnePour(box, id) {
+      let level = 0;
+      let pouring = false;
+      let timer = null;
+
+      box.innerHTML = `
+        <div class="mb-3">
+          <div class="flex justify-between text-xs font-bold mb-1">
+            <span>Cold One Level</span>
+            <span id="pour-pct">0%</span>
+          </div>
+          <div class="relative w-full h-8 rounded-xl bg-stone-200 border-2 border-stone-800 overflow-hidden">
+            <div id="pour-bar" class="h-full bg-amber-400 transition-[width] duration-75" style="width:0%"></div>
+            <div class="absolute top-0 bottom-0 left-[75%] w-[12%] bg-emerald-500/35 border-x-2 border-emerald-700" title="Sweet Spot (75%-87%)"></div>
+          </div>
+          <p class="text-[11px] text-emerald-800 font-semibold mt-1">Target zone: 75% – 87% (don't overflow past 100%!)</p>
+        </div>
+        <div class="flex gap-2">
+          <button id="pour-btn" type="button" class="game-btn primary flex-1">🍺 Hold to Pour</button>
+          <button id="reset-pour-btn" type="button" class="game-btn">Reset</button>
+        </div>
+        <p id="pour-msg" class="text-xs sm:text-sm font-bold text-center mt-3 text-stone-800">Hold Pour, then release in the green zone!</p>
+      `;
+
+      const bar = box.querySelector('#pour-bar');
+      const pctEl = box.querySelector('#pour-pct');
+      const pourBtn = box.querySelector('#pour-btn');
+      const resetBtn = box.querySelector('#reset-pour-btn');
+      const msg = box.querySelector('#pour-msg');
+
+      function updateUI() {
+        bar.style.width = `${Math.min(level, 100)}%`;
+        pctEl.textContent = `${Math.round(level)}%`;
+        if (level > 100) {
+          bar.classList.remove('bg-amber-400');
+          bar.classList.add('bg-red-500');
+        } else {
+          bar.classList.remove('bg-red-500');
+          bar.classList.add('bg-amber-400');
+        }
+      }
+
+      function startPour() {
+        if (pouring || level > 100) return;
+        pouring = true;
+        timer = setInterval(() => {
+          level += 3;
+          updateUI();
+          if (level > 100) {
+            stopPour(true);
+          }
+        }, 45);
+      }
+
+      function stopPour(overflowed = false) {
+        if (!pouring && !overflowed) return;
+        pouring = false;
+        clearInterval(timer);
+        if (overflowed || level > 100) {
+          msg.textContent = '💥 Overflowed! Too much foam!';
+        } else if (level >= 75 && level <= 87) {
+          addPoints(25, id);
+          msg.textContent = `🍻 Clean cold one at ${Math.round(level)}%! (+25 pts)`;
+        } else if (level < 75) {
+          msg.textContent = `🤏 Only ${Math.round(level)}% — pour a bit more!`;
+        } else {
+          msg.textContent = `⚠️ ${Math.round(level)}% — slightly over the sweet spot!`;
+        }
+      }
+
+      pourBtn.addEventListener('mousedown', startPour);
+      pourBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        startPour();
+      });
+      window.addEventListener('mouseup', () => stopPour(false));
+      window.addEventListener('touchend', () => stopPour(false));
+
+      resetBtn.addEventListener('click', () => {
+        clearInterval(timer);
+        pouring = false;
+        level = 0;
+        updateUI();
+        msg.textContent = 'Hold Pour, then release in the green zone!';
+      });
+
+      activeCleanup = () => clearInterval(timer);
+    }
+
+    // 4. ICT Building, Yr 2 Classroom: Humphery & Mr. Uralele's IT Fix
+    function gameHumpheryUraleleIT(box, id) {
+      const tasks = [
+        { bug: 'Yr 2 PC screen is black', fix: 'Check HDMI & Power' },
+        { bug: 'Campus Wi-Fi router blinking red', fix: 'Restart Router' },
+        { bug: 'Keyboard keys typing symbols', fix: 'Toggle Num/Layout' },
+        { bug: 'Lab printer stuck in queue', fix: 'Clear Print Spooler' }
+      ];
+      let idx = 0;
+      const choices = tasks.map((t) => t.fix);
+
+      function renderStep() {
+        if (idx >= tasks.length) {
+          addPoints(30, id);
+          box.innerHTML = `
+            <div class="p-4 rounded-xl bg-green-100 border border-green-400 text-center">
+              <p class="text-base font-extrabold text-green-900">💻 All Fixed!</p>
+              <p class="text-xs sm:text-sm text-green-800 mt-1">Humphery &amp; Mr. Uralele are stoked! (+30 pts)</p>
+            </div>
+            <button type="button" class="game-btn primary w-full mt-3" id="it-replay">Fix More Bugs</button>
+          `;
+          box.querySelector('#it-replay').onclick = () => gameHumpheryUraleleIT(box, id);
+          return;
+        }
+
+        const current = tasks[idx];
+        const shuffled = [...choices].sort(() => Math.random() - 0.5);
+
+        box.innerHTML = `
+          <p class="text-xs font-bold text-amber-800 mb-1">Issue ${idx + 1} of ${tasks.length}</p>
+          <div class="p-3 rounded-xl bg-stone-100 border border-stone-300 mb-3">
+            <p class="text-sm font-extrabold text-stone-900">⚠️ ${current.bug}</p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            ${shuffled
+              .map((opt) => `<button type="button" class="game-btn text-xs sm:text-sm" data-fix="${opt}">${opt}</button>`)
+              .join('')}
+          </div>
+          <p id="it-msg" class="text-xs font-semibold text-center mt-3 text-stone-600"></p>
+        `;
+
+        box.querySelectorAll('[data-fix]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (btn.dataset.fix === current.fix) {
+              idx += 1;
+              renderStep();
+            } else {
+              box.querySelector('#it-msg').textContent = 'Mr. Uralele shakes head: "Try another fix!"';
+            }
+          });
+        });
+      }
+
+      renderStep();
+    }
+
+    // 5. Workshop: Car Fix Pitstop
+    function gameWorkshopCarFix(box, id) {
+      const steps = ['Battery', 'Spark Plug', 'Oil', 'Tire'];
+      let nextIndex = 0;
+
+      box.innerHTML = `
+        <p class="text-xs font-bold text-stone-700 mb-2">Tap in exact repair order:</p>
+        <div class="grid grid-cols-2 gap-2 mb-3">
+          ${steps
+            .map((s) => `<button type="button" class="game-btn" data-part="${s}">🔩 ${s}</button>`)
+            .join('')}
+        </div>
+        <p id="ws-status" class="text-xs sm:text-sm font-bold text-center text-stone-800">Step 1 of 4: Connect Battery</p>
+      `;
+
+      const statusEl = box.querySelector('#ws-status');
+      box.querySelectorAll('[data-part]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const expected = steps[nextIndex];
+          if (btn.dataset.part === expected) {
+            btn.disabled = true;
+            btn.classList.add('bg-emerald-200');
+            nextIndex += 1;
+            if (nextIndex === steps.length) {
+              addPoints(25, id);
+              statusEl.textContent = '🚗 Vroom! Campus car is running smoothly! (+25 pts)';
+            } else {
+              statusEl.textContent = `Step ${nextIndex + 1} of 4: Next is ${steps[nextIndex]}`;
+            }
+          } else {
+            statusEl.textContent = `❌ Wrong order! Expected ${expected} next.`;
+          }
+        });
+      });
+    }
+
+    // 6. Yr 3 Classroom: Quick Pop Quiz
+    function gamePopQuiz(box, id) {
+      const qs = [
+        { q: '7 × 8 equals?', opts: ['54', '56', '64'], ans: '56' },
+        { q: 'Which planet has rings?', opts: ['Mars', 'Saturn', 'Venus'], ans: 'Saturn' },
+        { q: 'Water boils at (sea level)?', opts: ['100°C', '50°C', '0°C'], ans: '100°C' }
+      ];
+      let i = 0;
+      let correct = 0;
+
+      function showQ() {
+        if (i >= qs.length) {
+          const pts = correct * 10;
+          if (pts > 0) addPoints(pts, id);
+          box.innerHTML = `
+            <p class="text-base font-extrabold text-center">You got ${correct} / ${qs.length} right! (+${pts} pts)</p>
+            <button type="button" class="game-btn primary w-full mt-3" id="qz-again">Try Quiz Again</button>
+          `;
+          box.querySelector('#qz-again').onclick = () => gamePopQuiz(box, id);
+          return;
+        }
+        const item = qs[i];
+        box.innerHTML = `
+          <p class="text-xs font-bold text-amber-800">Question ${i + 1}/${qs.length}</p>
+          <p class="text-sm font-extrabold my-2">${item.q}</p>
+          <div class="grid grid-cols-1 gap-2">
+            ${item.opts.map((o) => `<button type="button" class="game-btn" data-ans="${o}">${o}</button>`).join('')}
+          </div>
+        `;
+        box.querySelectorAll('[data-ans]').forEach((b) => {
+          b.onclick = () => {
+            if (b.dataset.ans === item.ans) correct += 1;
+            i += 1;
+            showQ();
+          };
+        });
+      }
+      showQ();
+    }
+
+    // 7. Rechall: Memory Flip Pairs
+    function gameMemoryPairs(box, id) {
+      const icons = ['🏀', '📚', '🐟'];
+      const deck = [...icons, ...icons].sort(() => Math.random() - 0.5);
+      let first = null;
+      let lock = false;
+      let matched = 0;
+
+      box.innerHTML = `<div class="grid grid-cols-3 gap-2.5" id="mem-grid"></div><p id="mem-msg" class="text-xs font-bold text-center mt-3">Find all 3 pairs!</p>`;
+      const grid = box.querySelector('#mem-grid');
+      const msg = box.querySelector('#mem-msg');
+
+      deck.forEach((sym) => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'game-btn h-16 text-2xl';
+        card.textContent = '❓';
+        card.addEventListener('click', () => {
+          if (lock || card.dataset.open === '1') return;
+          card.textContent = sym;
+          card.dataset.open = '1';
+
+          if (!first) {
+            first = { card, sym };
+          } else if (first.sym === sym) {
+            matched += 1;
+            first = null;
+            if (matched === icons.length) {
+              addPoints(25, id);
+              msg.textContent = '🎉 All pairs matched at Rechall! (+25 pts)';
+            } else {
+              msg.textContent = `Nice match! ${matched}/${icons.length} pairs found.`;
+            }
+          } else {
+            lock = true;
+            const prev = first;
+            first = null;
+            setTimeout(() => {
+              prev.card.textContent = '❓';
+              prev.card.dataset.open = '0';
+              card.textContent = '❓';
+              card.dataset.open = '0';
+              lock = false;
+            }, 600);
+          }
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    // 8. Admin: Stamp & File Dash
+    function gameAdminStamp(box, id) {
+      let stamped = 0;
+      let left = 8;
+
+      box.innerHTML = `
+        <div class="flex justify-between text-xs font-bold mb-2">
+          <span>Stamped: <strong id="adm-count">0 / 5</strong></span>
+          <span>Time: <strong id="adm-time">8s</strong></span>
+        </div>
+        <button id="adm-btn" type="button" class="game-btn primary w-full py-5 text-base">📄 STAMP URGENT FORM</button>
+        <p id="adm-msg" class="text-xs font-bold text-center mt-3">Tap fast before the clock hits 0!</p>
+      `;
+
+      const countEl = box.querySelector('#adm-count');
+      const timeEl = box.querySelector('#adm-time');
+      const btn = box.querySelector('#adm-btn');
+      const msg = box.querySelector('#adm-msg');
+
+      const interval = setInterval(() => {
+        left -= 1;
+        timeEl.textContent = `${left}s`;
+        if (left <= 0 && stamped < 5) {
+          clearInterval(interval);
+          btn.disabled = true;
+          msg.textContent = `⏰ Time's up! You stamped ${stamped}/5 forms.`;
+        }
+      }, 1000);
+
+      btn.addEventListener('click', () => {
+        if (left <= 0 || stamped >= 5) return;
+        stamped += 1;
+        countEl.textContent = `${stamped} / 5`;
+        if (stamped >= 5) {
+          clearInterval(interval);
+          btn.disabled = true;
+          addPoints(20, id);
+          msg.textContent = '✅ Admin files stamped on time! (+20 pts)';
+        }
+      });
+
+      activeCleanup = () => clearInterval(interval);
+    }
+
+    // 9. Franklin Dormitory: Curfew Lights Out
+    function gameLightsOut(box, id) {
+      let timeLeft = 10;
+      let lit = 6;
+
+      box.innerHTML = `
+        <p id="lo-info" class="text-xs font-bold text-center mb-2">Lights on: ${lit} • Time: ${timeLeft}s</p>
+        <div class="grid grid-cols-3 gap-2" id="lo-grid"></div>
+      `;
+
+      const info = box.querySelector('#lo-info');
+      const grid = box.querySelector('#lo-grid');
+
+      for (let i = 0; i < 6; i++) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'game-btn h-14 text-xl bg-amber-300';
+        b.textContent = '💡';
+        b.addEventListener('click', () => {
+          if (b.dataset.off === '1' || timeLeft <= 0) return;
+          b.dataset.off = '1';
+          b.textContent = '🌑';
+          b.className = 'game-btn h-14 text-xl bg-stone-200 opacity-60';
+          lit -= 1;
+          info.textContent = `Lights on: ${lit} • Time: ${timeLeft}s`;
+          if (lit === 0) {
+            clearInterval(timer);
+            addPoints(20, id);
+            info.textContent = '🌙 Curfew secured! All lights off! (+20 pts)';
+          }
+        });
+        grid.appendChild(b);
+      }
+
+      const timer = setInterval(() => {
+        timeLeft -= 1;
+        if (lit > 0) info.textContent = `Lights on: ${lit} • Time: ${timeLeft}s`;
+        if (timeLeft <= 0) {
+          clearInterval(timer);
+          if (lit > 0) info.textContent = `⏰ Curfew bell rang! ${lit} light(s) still on.`;
+        }
+      }, 1000);
+
+      activeCleanup = () => clearInterval(timer);
+    }
+
+    // 10. Old Fish Pond: Pond Catch
+    function gameFishPond(box, id) {
+      let score = 0;
+      let rounds = 0;
+
+      box.innerHTML = `
+        <p id="fp-top" class="text-xs font-bold text-center mb-2">Catch: 0 pts • Rounds: 0/6</p>
+        <div class="grid grid-cols-3 gap-2" id="fp-grid"></div>
+      `;
+
+      const top = box.querySelector('#fp-top');
+      const grid = box.querySelector('#fp-grid');
+      const cells = [];
+
+      for (let i = 0; i < 6; i++) {
+        const c = document.createElement('button');
+        c.type = 'button';
+        c.className = 'game-btn h-14 text-xl bg-sky-100';
+        c.textContent = '〰️';
+        grid.appendChild(c);
+        cells.push(c);
+      }
+
+      const tick = setInterval(() => {
+        rounds += 1;
+        cells.forEach((c) => {
+          c.textContent = '〰️';
+          c.dataset.kind = '';
+        });
+
+        if (rounds > 6) {
+          clearInterval(tick);
+          if (score > 0) addPoints(score, id);
+          top.textContent = `🎣 Done! Pond haul: ${score} pts!`;
+          return;
+        }
+
+        const idx = Math.floor(Math.random() * cells.length);
+        const isBoot = Math.random() < 0.3;
+        cells[idx].textContent = isBoot ? '🥾' : '🐟';
+        cells[idx].dataset.kind = isBoot ? 'boot' : 'fish';
+        top.textContent = `Catch: ${score} pts • Rounds: ${rounds}/6`;
+      }, 850);
+
+      cells.forEach((c) => {
+        c.addEventListener('click', () => {
+          if (c.dataset.kind === 'fish') {
+            score += 10;
+            c.textContent = '✨';
+            c.dataset.kind = '';
+            top.textContent = `Catch: ${score} pts • Rounds: ${rounds}/6`;
+          } else if (c.dataset.kind === 'boot') {
+            score = Math.max(0, score - 5);
+            c.textContent = '😅';
+            c.dataset.kind = '';
+            top.textContent = `Catch: ${score} pts • Rounds: ${rounds}/6`;
+          }
+        });
+      });
+
+      activeCleanup = () => clearInterval(tick);
+    }
+
+    // 11. CBC Guard House: Gate Pass Check
+    function gameGuardPass(box, id) {
+      const passes = [
+        { label: 'Pass #104 • VALID', valid: true },
+        { label: 'Pass #012 • EXPIRED', valid: false },
+        { label: 'Pass #209 • VALID', valid: true }
+      ];
+      let idx = 0;
+      let ok = 0;
+
+      function drawPass() {
+        if (idx >= passes.length) {
+          const pts = ok * 10;
+          if (pts > 0) addPoints(pts, id);
+          box.innerHTML = `<p class="text-sm font-extrabold text-center">Gate shift complete! Checked ${ok}/${passes.length} correctly. (+${pts} pts)</p>`;
+          return;
+        }
+        const p = passes[idx];
+        box.innerHTML = `
+          <div class="p-3 rounded-xl bg-stone-100 border border-stone-300 text-center mb-3">
+            <p class="text-sm font-extrabold">${p.label}</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" class="game-btn" id="gp-allow">✅ Allow</button>
+            <button type="button" class="game-btn" id="gp-hold">🛑 Hold</button>
+          </div>
+        `;
+        const decide = (allowed) => {
+          if (allowed === p.valid) ok += 1;
+          idx += 1;
+          drawPass();
+        };
+        box.querySelector('#gp-allow').onclick = () => decide(true);
+        box.querySelector('#gp-hold').onclick = () => decide(false);
+      }
+      drawPass();
+    }
+
+    // 12. Library: Study Word Unscramble
+    function gameWordUnscramble(box, id) {
+      const words = [
+        { scrambled: 'O K O B S', answer: 'BOOKS' },
+        { scrambled: 'S T U D Y', answer: 'STUDY' },
+        { scrambled: 'N O T E S', answer: 'NOTES' }
+      ];
+      const pick = words[Math.floor(Math.random() * words.length)];
+
+      box.innerHTML = `
+        <p class="text-center text-lg font-extrabold tracking-widest py-2 px-3 rounded-xl bg-amber-50 border border-amber-300 mb-3">
+          ${pick.scrambled}
+        </p>
+        <input id="lib-input" type="text" maxlength="8" placeholder="Type word here..."
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border-2 border-stone-800 mb-2 uppercase" />
+        <button id="lib-check" type="button" class="game-btn primary w-full">Check Word</button>
+        <p id="lib-msg" class="text-xs font-bold text-center mt-2.5"></p>
+      `;
+
+      const input = box.querySelector('#lib-input');
+      const msg = box.querySelector('#lib-msg');
+      box.querySelector('#lib-check').onclick = () => {
+        if (input.value.trim().toUpperCase() === pick.answer) {
+          addPoints(20, id);
+          msg.textContent = `📖 Correct! "${pick.answer}"! (+20 pts)`;
+        } else {
+          msg.textContent = '🤔 Not quite — try rearranging the letters!';
+        }
+      };
+    }
+
+    // 13. Basketball Court: Free Throw Meter
+    function gameBasketballMeter(box, id) {
+      let pos = 0;
+      let dir = 1;
+      let stopped = false;
+
+      box.innerHTML = `
+        <div class="relative w-full h-7 rounded-xl bg-stone-200 border-2 border-stone-800 overflow-hidden mb-3">
+          <div class="absolute top-0 bottom-0 left-[65%] w-[23%] bg-emerald-400/60 border-x-2 border-emerald-700"></div>
+          <div id="bb-needle" class="absolute top-0 bottom-0 w-2 bg-stone-900" style="left:0%"></div>
+        </div>
+        <button id="bb-shoot" type="button" class="game-btn primary w-full">🏀 SHOOT!</button>
+        <p id="bb-msg" class="text-xs font-bold text-center mt-3">Tap SHOOT in the green zone!</p>
+      `;
+
+      const needle = box.querySelector('#bb-needle');
+      const shootBtn = box.querySelector('#bb-shoot');
+      const msg = box.querySelector('#bb-msg');
+
+      const loop = setInterval(() => {
+        if (stopped) return;
+        pos += dir * 3.5;
+        if (pos >= 96) {
+          pos = 96;
+          dir = -1;
+        } else if (pos <= 0) {
+          pos = 0;
+          dir = 1;
+        }
+        needle.style.left = `${pos}%`;
+      }, 25);
+
+      shootBtn.addEventListener('click', () => {
+        if (stopped) return;
+        stopped = true;
+        clearInterval(loop);
+        if (pos >= 63 && pos <= 88) {
+          addPoints(25, id);
+          msg.textContent = '🏀 Swish! Nothing but net! (+25 pts)';
+        } else {
+          msg.textContent = '🏀 Rim out! Open again to shoot another free throw.';
+        }
+      });
+
+      activeCleanup = () => clearInterval(loop);
+    }
+
+    // 14. DKAA Compound: Reflex Spotter
+    function gameReflexSpotter(box, id) {
+      let hits = 0;
+      const goal = 5;
+
+      box.innerHTML = `
+        <p id="dk-score" class="text-xs font-bold text-center mb-2">Targets tapped: 0 / ${goal}</p>
+        <div id="dk-arena" class="relative w-full h-44 rounded-xl bg-amber-50 border-2 border-stone-800 overflow-hidden">
+          <button id="dk-target" type="button" class="game-btn primary !min-h-0 !px-3 !py-2 text-xs absolute">⚡ TAP</button>
+        </div>
+      `;
+
+      const scoreEl = box.querySelector('#dk-score');
+      const arena = box.querySelector('#dk-arena');
+      const target = box.querySelector('#dk-target');
+
+      function moveTarget() {
+        const maxX = Math.max(10, arena.clientWidth - 70);
+        const maxY = Math.max(10, arena.clientHeight - 44);
+        target.style.left = `${Math.floor(Math.random() * maxX)}px`;
+        target.style.top = `${Math.floor(Math.random() * maxY)}px`;
+      }
+
+      target.addEventListener('click', () => {
+        if (hits >= goal) return;
+        hits += 1;
+        scoreEl.textContent = `Targets tapped: ${hits} / ${goal}`;
+        if (hits >= goal) {
+          target.style.display = 'none';
+          addPoints(20, id);
+          scoreEl.textContent = `⚡ Fast reflexes at DKAA Compound! (+20 pts)`;
+        } else {
+          moveTarget();
+        }
+      });
+
+      requestAnimationFrame(moveTarget);
+    }
+
+    // Initialize app
+    renderPinsAndJumpList();
+  </script>
+</body>
+</html>
