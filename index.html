@@ -96,6 +96,16 @@
       border-radius: 9999px;
     }
 
+    /* Clean dark/black silhouette version of the map for the bottom overview */
+    .black-map-stage {
+      background: #0a0a0a;
+      border-color: #0a0a0a;
+    }
+
+    .black-map-stage img {
+      filter: grayscale(1) contrast(2) brightness(0.85) invert(1);
+    }
+
     /* Modal backdrop & card */
     .modal-backdrop {
       position: fixed;
@@ -205,7 +215,7 @@
       >
         <p class="text-base font-extrabold mb-1">Map Image Not Found: <code>map.png.jpeg</code></p>
         <p class="text-xs sm:text-sm text-stone-600 max-w-md mb-3">
-          Place <strong>map.png.jpeg</strong> in the exact same folder as <strong>index.html</strong>, or pick it from your device below to preview right now. Interactive pins are still active!
+          Select <strong>map.png.jpeg</strong> from your device below to preview right now. Interactive pins are still active!
         </p>
         <label class="game-btn primary cursor-pointer text-xs sm:text-sm">
           <span>🖼️ Choose map.png.jpeg</span>
@@ -233,19 +243,19 @@
 
     <!-- Bottom Half: Mirror / Overview Map to Fill Lower Space -->
     <section aria-label="Oro Campus Overview Map" class="max-w-6xl mx-auto mt-5 mb-4">
+    <!-- Bottom Half: Clean Black Map (No Labels) -->
+    <section aria-label="Oro Campus Black Map Overview" class="max-w-6xl mx-auto mt-5 mb-4">
       <div class="flex items-center justify-between mb-1.5 px-0.5">
         <p class="text-xs font-bold uppercase tracking-wider text-stone-600">
-          Campus Overview Map
+          Campus Map View
         </p>
-        <p class="text-[11px] text-stone-500">Tap any building marker to jump in</p>
       </div>
-      <div id="overview-map-stage" class="map-stage">
+      <div id="overview-map-stage" class="map-stage black-map-stage">
         <img
           id="overview-map-img"
           src="map.png.jpeg"
-          alt="Oro Campus Overview Map"
+          alt="Oro Campus Black Map"
         />
-        <div id="overview-pins-container"></div>
       </div>
     </section>
   </main>
@@ -434,7 +444,6 @@
     const pinsContainer = document.getElementById('pins-container');
     const overviewMapStage = document.getElementById('overview-map-stage');
     const overviewMapImg = document.getElementById('overview-map-img');
-    const overviewPinsContainer = document.getElementById('overview-pins-container');
     const quickJump = document.getElementById('quick-jump');
     const totalScoreEl = document.getElementById('total-score');
     const toggleLabelsBtn = document.getElementById('toggle-labels-btn');
@@ -503,7 +512,6 @@
 
     function renderPinsAndJumpList() {
       pinsContainer.innerHTML = '';
-      if (overviewPinsContainer) overviewPinsContainer.innerHTML = '';
       quickJump.innerHTML = '';
 
       LOCATIONS.forEach((loc) => {
@@ -521,21 +529,6 @@
         pin.innerHTML = `<span>${iconChar}</span><span class="pin-label">${loc.short}</span>`;
         pin.addEventListener('click', () => openLocationGame(loc));
         pinsContainer.appendChild(pin);
-
-        // Overview map pin button (compact icon-only dots)
-        if (overviewPinsContainer) {
-          const ovPin = document.createElement('button');
-          ovPin.type = 'button';
-          ovPin.className = 'map-pin' + (completedIds.has(loc.id) ? ' visited' : '');
-          ovPin.dataset.id = loc.id;
-          ovPin.style.left = `${loc.x}%`;
-          ovPin.style.top = `${loc.y}%`;
-          ovPin.title = `${loc.name} — ${loc.gameTitle}`;
-          ovPin.setAttribute('aria-label', `${loc.name}: ${loc.gameTitle}`);
-          ovPin.innerHTML = `<span>${iconChar}</span>`;
-          ovPin.addEventListener('click', () => openLocationGame(loc));
-          overviewPinsContainer.appendChild(ovPin);
-        }
 
         // Quick-jump chip for mobile thumb accessibility
         const chip = document.createElement('button');
