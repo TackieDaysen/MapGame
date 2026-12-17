@@ -185,13 +185,6 @@
         >
           Labels: ON
         </button>
-        <button
-          id="github-help-btn"
-          type="button"
-          class="px-2.5 py-1.5 text-xs font-bold rounded-xl border-2 border-stone-800 bg-stone-900 hover:bg-amber-700 text-white transition cursor-pointer"
-        >
-          GitHub Setup
-        </button>
       </div>
     </div>
   </header>
@@ -203,7 +196,6 @@
         id="campus-map-img"
         src="map.png.jpeg"
         alt="Hand-drawn Oro Campus Map"
-        onerror="handleMapLoadError()"
       />
 
       <!-- Map fallback notice if map.png.jpeg is missing in preview/folder -->
@@ -213,8 +205,18 @@
       >
         <p class="text-base font-extrabold mb-1">Map Image Not Found: <code>map.png.jpeg</code></p>
         <p class="text-xs sm:text-sm text-stone-600 max-w-md mb-3">
-          Place <strong>map.png.jpeg</strong> in the exact same folder as <strong>index.html</strong>. Interactive pins are still active below!
+          Place <strong>map.png.jpeg</strong> in the exact same folder as <strong>index.html</strong>, or pick it from your device below to preview right now. Interactive pins are still active!
         </p>
+        <label class="game-btn primary cursor-pointer text-xs sm:text-sm">
+          <span>🖼️ Choose map.png.jpeg</span>
+          <input
+            id="local-map-input"
+            type="file"
+            accept="image/*"
+            class="sr-only"
+          />
+        </label>
+        <p id="local-map-status" class="text-[11px] text-stone-500 mt-2"></p>
       </div>
 
       <!-- Interactive pins injected dynamically -->
@@ -227,6 +229,24 @@
         Quick Jump
       </p>
       <div id="quick-jump" class="flex flex-wrap gap-1.5"></div>
+    </section>
+
+    <!-- Bottom Half: Mirror / Overview Map to Fill Lower Space -->
+    <section aria-label="Oro Campus Overview Map" class="max-w-6xl mx-auto mt-5 mb-4">
+      <div class="flex items-center justify-between mb-1.5 px-0.5">
+        <p class="text-xs font-bold uppercase tracking-wider text-stone-600">
+          Campus Overview Map
+        </p>
+        <p class="text-[11px] text-stone-500">Tap any building marker to jump in</p>
+      </div>
+      <div id="overview-map-stage" class="map-stage">
+        <img
+          id="overview-map-img"
+          src="map.png.jpeg"
+          alt="Oro Campus Overview Map"
+        />
+        <div id="overview-pins-container"></div>
+      </div>
     </section>
   </main>
 
@@ -412,23 +432,62 @@
 
     const mapStage = document.getElementById('map-stage');
     const pinsContainer = document.getElementById('pins-container');
+    const overviewMapStage = document.getElementById('overview-map-stage');
+    const overviewMapImg = document.getElementById('overview-map-img');
+    const overviewPinsContainer = document.getElementById('overview-pins-container');
     const quickJump = document.getElementById('quick-jump');
     const totalScoreEl = document.getElementById('total-score');
     const toggleLabelsBtn = document.getElementById('toggle-labels-btn');
-    const githubHelpBtn = document.getElementById('github-help-btn');
     const modalBackdrop = document.getElementById('game-modal');
     const modalTitle = document.getElementById('modal-title');
     const modalSubtitle = document.getElementById('modal-subtitle');
     const modalEmoji = document.getElementById('modal-emoji');
     const modalBody = document.getElementById('modal-body');
     const closeModalBtn = document.getElementById('close-modal-btn');
+    const localMapInput = document.getElementById('local-map-input');
+    const localMapStatus = document.getElementById('local-map-status');
+    const campusMapImg = document.getElementById('campus-map-img');
+    let objectUrl = null;
 
     function handleMapLoadError() {
-      const img = document.getElementById('campus-map-img');
       const fallback = document.getElementById('map-fallback');
-      img.style.display = 'none';
-      fallback.classList.remove('hidden');
-      fallback.classList.add('flex');
+      if (campusMapImg) campusMapImg.style.display = 'none';
+      if (overviewMapStage) overviewMapStage.classList.add('hidden');
+      if (fallback) {
+        fallback.classList.remove('hidden');
+        fallback.classList.add('flex');
+      }
+    }
+
+    if (campusMapImg) {
+      campusMapImg.addEventListener('error', handleMapLoadError);
+      if (campusMapImg.complete && campusMapImg.naturalWidth === 0) {
+        handleMapLoadError();
+      }
+    }
+
+    if (localMapInput) {
+      localMapInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = URL.createObjectURL(file);
+        const img = document.getElementById('campus-map-img');
+        const fallback = document.getElementById('map-fallback');
+        img.onload = () => {
+          fallback.classList.add('hidden');
+          fallback.classList.remove('flex');
+          img.style.display = 'block';
+          if (overviewMapImg && overviewMapStage) {
+            overviewMapImg.src = objectUrl;
+            overviewMapStage.classList.remove('hidden');
+          }
+        };
+        img.src = objectUrl;
+        if (localMapStatus) {
+          localMapStatus.textContent = `Loaded: ${file.name}`;
+        }
+      });
     }
 
     function addPoints(pts, locationId) {
@@ -436,19 +495,21 @@
       totalScoreEl.textContent = totalScore;
       if (locationId) {
         completedIds.add(locationId);
-        const pin = document.querySelector(`.map-pin[data-id="${locationId}"]`);
-        if (pin) pin.classList.add('visited');
+        document.querySelectorAll(`.map-pin[data-id="${locationId}"]`).forEach((pin) => {
+          pin.classList.add('visited');
+        });
       }
     }
 
     function renderPinsAndJumpList() {
       pinsContainer.innerHTML = '';
+      if (overviewPinsContainer) overviewPinsContainer.innerHTML = '';
       quickJump.innerHTML = '';
 
       LOCATIONS.forEach((loc) => {
         const iconChar = loc.icon || loc.emoji.trim();
 
-        // Map pin button
+        // Main map pin button
         const pin = document.createElement('button');
         pin.type = 'button';
         pin.className = 'map-pin' + (completedIds.has(loc.id) ? ' visited' : '');
@@ -460,6 +521,21 @@
         pin.innerHTML = `<span>${iconChar}</span><span class="pin-label">${loc.short}</span>`;
         pin.addEventListener('click', () => openLocationGame(loc));
         pinsContainer.appendChild(pin);
+
+        // Overview map pin button (compact icon-only dots)
+        if (overviewPinsContainer) {
+          const ovPin = document.createElement('button');
+          ovPin.type = 'button';
+          ovPin.className = 'map-pin' + (completedIds.has(loc.id) ? ' visited' : '');
+          ovPin.dataset.id = loc.id;
+          ovPin.style.left = `${loc.x}%`;
+          ovPin.style.top = `${loc.y}%`;
+          ovPin.title = `${loc.name} — ${loc.gameTitle}`;
+          ovPin.setAttribute('aria-label', `${loc.name}: ${loc.gameTitle}`);
+          ovPin.innerHTML = `<span>${iconChar}</span>`;
+          ovPin.addEventListener('click', () => openLocationGame(loc));
+          overviewPinsContainer.appendChild(ovPin);
+        }
 
         // Quick-jump chip for mobile thumb accessibility
         const chip = document.createElement('button');
@@ -494,30 +570,13 @@
       }
     }
 
+    window.addEventListener('beforeunload', () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    });
+
     toggleLabelsBtn.addEventListener('click', () => {
       const hidden = mapStage.classList.toggle('hide-labels');
       toggleLabelsBtn.textContent = hidden ? 'Labels: OFF' : 'Labels: ON';
-    });
-
-    githubHelpBtn.addEventListener('click', () => {
-      openModal(
-        'Host on GitHub Pages',
-        'Lightweight single-file app (well under GitHub’s 1GB limit)',
-        '🐙',
-        (container) => {
-          container.innerHTML = `
-            <div class="space-y-2.5 text-xs sm:text-sm text-stone-700 leading-relaxed">
-              <p><strong>1.</strong> Create a new repository on GitHub (e.g. <code>oc-map-game</code>).</p>
-              <p><strong>2.</strong> Upload both <code>index.html</code> and <code>map.png.jpeg</code> into the <strong>same root folder</strong>.</p>
-              <p><strong>3.</strong> In GitHub repo settings, go to <strong>Pages</strong>, select your branch &amp; root folder, and save.</p>
-              <p class="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-stone-800">
-                <strong>Tip:</strong> Keep the exact filename <code>map.png.jpeg</code> so the map loads automatically on phones and desktops.
-              </p>
-              <button type="button" class="game-btn primary w-full mt-2" onclick="closeModal()">Got It!</button>
-            </div>
-          `;
-        }
-      );
     });
 
     closeModalBtn.addEventListener('click', closeModal);
